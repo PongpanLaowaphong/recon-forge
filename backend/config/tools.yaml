@@ -1,0 +1,1789 @@
+# ReconForge Declarative Tool Registry
+# ---------------------------------------------------------------------------
+# Each tool entry follows the schema documented in README.md. Fields omitted
+# inherit values from `defaults`. Extra orchestration fields:
+#   consumes    : which asset feeds the tool  (domain|host|ip|cidr|url|hostport|org|none)
+#   input_mode  : single (one run per input, {{target}}) | list (one run, {{input_file}})
+#   produces    : asset kinds emitted for downstream chaining
+#   noise/load  : low|medium|high   (Noise & Resource meter)
+#   passive     : true if tool never touches the target directly
+#   proxy_args  : args appended when a proxy is set   ({{proxy}})
+#   header_args : args appended once per custom header ({{header}})
+#   speed       : extra args per speed profile (stealth|normal|aggressive)
+# Template variables: {{target}} {{host}} {{port}} {{ports}} {{wordlist}}
+#   {{output_file}} {{input_file}} {{proxy}} {{output_dir}} {{threads}} {{rate}}
+# ---------------------------------------------------------------------------
+
+categories:
+  1: { name: "ASN, IP Range & Organization Discovery", icon: "Network" }
+  2: { name: "Subdomain Enumeration & DNS Recon", icon: "Globe" }
+  3: { name: "Live Host Discovery & HTTP Probing", icon: "Radar" }
+  4: { name: "Network, Port & Service Scanning", icon: "ScanLine" }
+  5: { name: "Web Fingerprinting, Tech Stack & WAF", icon: "Fingerprint" }
+  6: { name: "Directory, File, API, Param & VHost Discovery", icon: "FolderSearch" }
+  7: { name: "Web Crawling, URL & JavaScript Analysis", icon: "Bug" }
+  8: { name: "SSL/TLS & Cryptography Recon", icon: "Lock" }
+  9: { name: "Cloud Asset & Storage Enumeration", icon: "Cloud" }
+  10: { name: "Misconfiguration, Takeover & Light Vuln Scanning", icon: "ShieldAlert" }
+  11: { name: "OSINT, Email, Metadata & GitHub Recon", icon: "Search" }
+  12: { name: "Internal Network, SMB & Active Directory Recon", icon: "Server" }
+
+defaults:
+  overlap_group: null
+  overlap_type: complementary
+  requires_root: false
+  input_mode: single
+  produces: []
+  noise: low
+  load: low
+  passive: false
+  parser: raw_text
+  proxy_args: ""
+  header_args: ""
+  speed: {}
+  check: { binary_candidates: [], verify_cmd: null, expected_match: null, post_check_path: null, requires_api_key: null }
+  install: { method: apt, requires_sudo: true, command: "", estimated_size_mb: 5 }
+
+tools:
+# ===================== 1. ASN / IP RANGE / ORG ==============================
+- id: amass_intel
+  name: Amass (intel)
+  category: 1
+  phase: 1
+  description: Discover root domains & ASNs owned by an organization.
+  overlap_group: org_discovery
+  input_types: [domain, org_keyword]
+  consumes: domain
+  produces: [domain]
+  passive: true
+  check: { binary_candidates: [amass] }
+  install: { method: apt, command: "apt-get install -y amass", estimated_size_mb: 60 }
+  command_template: "amass intel -whois -d {{target}} -o {{output_file}}"
+- id: whois
+  name: whois
+  category: 1
+  phase: 1
+  description: Registrar / netblock ownership lookup.
+  overlap_group: org_discovery
+  input_types: [domain, ip]
+  consumes: host
+  passive: true
+  check: { binary_candidates: [whois] }
+  install: { method: apt, command: "apt-get install -y whois", estimated_size_mb: 1 }
+  command_template: "whois {{target}}"
+- id: metabigor
+  name: Metabigor
+  category: 1
+  phase: 1
+  description: ASN / IP range intel by org name without API keys.
+  overlap_group: asn_lookup
+  input_types: [org_keyword, domain]
+  consumes: org
+  produces: [cidr]
+  passive: true
+  check: { binary_candidates: [metabigor] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/j3ssie/metabigor@latest", estimated_size_mb: 20 }
+  command_template: "metabigor net --org -i {{target}} -o {{output_file}}"
+- id: asnlookup
+  name: Asnlookup
+  category: 1
+  phase: 1
+  description: Find ASN & IP ranges for an organization.
+  overlap_group: asn_lookup
+  input_types: [org_keyword]
+  consumes: org
+  produces: [cidr]
+  passive: true
+  check: { binary_candidates: [asnlookup, asnlookup.py] }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/yassineaboukir/Asnlookup ~/tools/Asnlookup && pipx install --spec ~/tools/Asnlookup asnlookup || true", estimated_size_mb: 2 }
+  command_template: "asnlookup -o {{target}}"
+- id: mapcidr
+  name: mapcidr
+  category: 1
+  phase: 1
+  description: Expand / aggregate CIDR ranges into host lists.
+  overlap_group: cidr_expand
+  input_types: [cidr]
+  consumes: cidr
+  produces: [ip]
+  passive: true
+  check: { binary_candidates: [mapcidr] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/projectdiscovery/mapcidr/cmd/mapcidr@latest", estimated_size_mb: 10 }
+  command_template: "mapcidr -silent -cidr {{target}} -o {{output_file}}"
+  parser: lines_ip
+- id: prips
+  name: prips
+  category: 1
+  phase: 1
+  description: Print IP addresses in a range.
+  overlap_group: cidr_expand
+  input_types: [cidr]
+  consumes: cidr
+  produces: [ip]
+  passive: true
+  check: { binary_candidates: [prips] }
+  install: { method: apt, command: "apt-get install -y prips", estimated_size_mb: 1 }
+  command_template: "prips {{target}}"
+  parser: lines_ip
+- id: netmask
+  name: netmask
+  category: 1
+  phase: 1
+  description: Netmask / range conversion helper.
+  overlap_group: cidr_expand
+  input_types: [cidr]
+  consumes: cidr
+  passive: true
+  check: { binary_candidates: [netmask] }
+  install: { method: apt, command: "apt-get install -y netmask", estimated_size_mb: 1 }
+  command_template: "netmask -r {{target}}"
+- id: dmitry
+  name: DMitry
+  category: 1
+  phase: 1
+  description: Whois, Netcraft & subdomain info gathering.
+  overlap_group: org_discovery
+  input_types: [domain, ip]
+  consumes: host
+  passive: true
+  check: { binary_candidates: [dmitry] }
+  install: { method: apt, command: "apt-get install -y dmitry", estimated_size_mb: 1 }
+  command_template: "dmitry -winse -o {{output_file}} {{target}}"
+
+# ===================== 2. SUBDOMAINS & DNS ==================================
+- id: subfinder
+  name: Subfinder
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  description: Fast passive subdomain discovery (ProjectDiscovery).
+  overlap_group: subdomain_passive
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  passive: true
+  check: { binary_candidates: [subfinder] }
+  install: { method: apt, command: "apt-get install -y subfinder", estimated_size_mb: 25 }
+  command_template: "subfinder -silent -all -d {{target}} -oJ -o {{output_file}}"
+  parser: jsonl_subfinder
+  proxy_args: "-proxy {{proxy}}"
+- id: amass_enum
+  name: Amass (enum)
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  description: In-depth attack-surface mapping (passive mode by default).
+  overlap_group: subdomain_passive
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  passive: true
+  load: high
+  check: { binary_candidates: [amass] }
+  install: { method: apt, command: "apt-get install -y amass", estimated_size_mb: 60 }
+  command_template: "amass enum -passive -d {{target}} -o {{output_file}}"
+  parser: lines_subdomain
+- id: assetfinder
+  name: assetfinder
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  overlap_group: subdomain_passive
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  passive: true
+  check: { binary_candidates: [assetfinder] }
+  install: { method: apt, command: "apt-get install -y assetfinder", estimated_size_mb: 8 }
+  command_template: "assetfinder --subs-only {{target}}"
+  parser: lines_subdomain
+- id: findomain
+  name: Findomain
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  overlap_group: subdomain_passive
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  passive: true
+  check: { binary_candidates: [findomain] }
+  install: { method: apt, command: "apt-get install -y findomain", estimated_size_mb: 10 }
+  command_template: "findomain -q -t {{target}} -u {{output_file}}"
+  parser: lines_subdomain
+- id: sublist3r
+  name: Sublist3r
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  overlap_group: subdomain_passive
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  passive: true
+  check: { binary_candidates: [sublist3r] }
+  install: { method: apt, command: "apt-get install -y sublist3r", estimated_size_mb: 3 }
+  command_template: "sublist3r -d {{target}} -o {{output_file}}"
+  parser: lines_subdomain
+- id: knockpy
+  name: Knockpy
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  overlap_group: subdomain_active
+  overlap_type: noisy_redundant
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  noise: medium
+  check: { binary_candidates: [knockpy] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install git+https://github.com/guelfoweb/knock.git", estimated_size_mb: 10 }
+  command_template: "knockpy -d {{target}} --recon --bruteforce"
+- id: fierce
+  name: Fierce
+  category: 2
+  phase: 1
+  subgroup: Passive / Active
+  overlap_group: subdomain_active
+  overlap_type: noisy_redundant
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  noise: medium
+  check: { binary_candidates: [fierce] }
+  install: { method: apt, command: "apt-get install -y fierce", estimated_size_mb: 2 }
+  command_template: "fierce --domain {{target}}"
+- id: dnsrecon
+  name: DNSRecon
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  description: Standard records, zone transfer attempts, SRV enum.
+  overlap_group: dns_enum
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain, ip]
+  noise: medium
+  check: { binary_candidates: [dnsrecon] }
+  install: { method: apt, command: "apt-get install -y dnsrecon", estimated_size_mb: 3 }
+  command_template: "dnsrecon -d {{target}} -t std,axfr,srv -j {{output_file}}"
+- id: dnsenum
+  name: dnsenum
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  overlap_group: dns_enum
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  noise: medium
+  check: { binary_candidates: [dnsenum] }
+  install: { method: apt, command: "apt-get install -y dnsenum", estimated_size_mb: 2 }
+  command_template: "dnsenum --noreverse --nocolor {{target}}"
+- id: dnsx
+  name: dnsx
+  category: 2
+  phase: 2
+  subgroup: DNS / Brute-force
+  description: Resolve discovered subdomains to A/AAAA/CNAME.
+  overlap_group: dns_resolve
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [subdomain, ip]
+  check: { binary_candidates: [dnsx] }
+  install: { method: apt, command: "apt-get install -y dnsx", estimated_size_mb: 15 }
+  command_template: "dnsx -silent -l {{input_file}} -a -aaaa -cname -resp -json -o {{output_file}}"
+  parser: jsonl_dnsx
+  speed: { stealth: "-rl 20 -t 5", normal: "-t 50", aggressive: "-t 200" }
+- id: massdns
+  name: MassDNS
+  category: 2
+  phase: 2
+  subgroup: DNS / Brute-force
+  overlap_group: dns_resolve
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [subdomain]
+  load: medium
+  check: { binary_candidates: [massdns] }
+  install: { method: apt, command: "apt-get install -y massdns", estimated_size_mb: 2 }
+  command_template: "massdns -r /usr/share/massdns/lists/resolvers.txt -t A -o S -w {{output_file}} {{input_file}}"
+- id: puredns
+  name: puredns
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  overlap_group: dns_brute
+  overlap_type: noisy_redundant
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  noise: medium
+  load: high
+  check: { binary_candidates: [puredns] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/d3mondev/puredns/v2@latest", estimated_size_mb: 10 }
+  wordlist: { supported_types: [dns], format: txt, has_native_default: false, app_default_id: dns_top5k, flag_template: "{{wordlist}}" }
+  command_template: "puredns bruteforce {{wordlist}} {{target}} -w {{output_file}}"
+  parser: lines_subdomain
+- id: shuffledns
+  name: shuffledns
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  overlap_group: dns_brute
+  overlap_type: noisy_redundant
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  noise: medium
+  load: high
+  check: { binary_candidates: [shuffledns] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/projectdiscovery/shuffledns/cmd/shuffledns@latest", estimated_size_mb: 10 }
+  wordlist: { supported_types: [dns], format: txt, has_native_default: false, app_default_id: dns_top5k, flag_template: "-w {{wordlist}}" }
+  command_template: "shuffledns -silent -d {{target}} {{wordlist_args}} -r /usr/share/massdns/lists/resolvers.txt -mode bruteforce -o {{output_file}}"
+  parser: lines_subdomain
+- id: dig
+  name: dig
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  overlap_group: dns_basic
+  input_types: [domain]
+  consumes: domain
+  check: { binary_candidates: [dig] }
+  install: { method: apt, command: "apt-get install -y dnsutils", estimated_size_mb: 2 }
+  command_template: "dig +noall +answer {{target}} ANY"
+- id: host
+  name: host
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  overlap_group: dns_basic
+  input_types: [domain, ip]
+  consumes: host
+  check: { binary_candidates: [host] }
+  install: { method: apt, command: "apt-get install -y bind9-host", estimated_size_mb: 1 }
+  command_template: "host -a {{target}}"
+- id: nslookup
+  name: nslookup
+  category: 2
+  phase: 1
+  subgroup: DNS / Brute-force
+  overlap_group: dns_basic
+  input_types: [domain, ip]
+  consumes: host
+  check: { binary_candidates: [nslookup] }
+  install: { method: apt, command: "apt-get install -y dnsutils", estimated_size_mb: 2 }
+  command_template: "nslookup {{target}}"
+- id: altdns
+  name: altdns
+  category: 2
+  phase: 2
+  subgroup: Permutation
+  overlap_group: dns_permutation
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [subdomain]
+  load: medium
+  check: { binary_candidates: [altdns] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install py-altdns", estimated_size_mb: 3 }
+  wordlist: { supported_types: [dns], format: txt, has_native_default: false, app_default_id: dns_permutations, flag_template: "-w {{wordlist}}" }
+  command_template: "altdns -i {{input_file}} -o {{output_file}} {{wordlist_args}}"
+  parser: lines_subdomain
+- id: gotator
+  name: gotator
+  category: 2
+  phase: 2
+  subgroup: Permutation
+  overlap_group: dns_permutation
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [subdomain]
+  load: medium
+  check: { binary_candidates: [gotator] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/Josue87/gotator@latest", estimated_size_mb: 5 }
+  wordlist: { supported_types: [dns], format: txt, has_native_default: false, app_default_id: dns_permutations, flag_template: "-perm {{wordlist}}" }
+  command_template: "gotator -sub {{input_file}} {{wordlist_args}} -depth 1 -numbers 3 -mindup -silent"
+  parser: lines_subdomain
+- id: dnsgen
+  name: dnsgen
+  category: 2
+  phase: 2
+  subgroup: Permutation
+  overlap_group: dns_permutation
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [subdomain]
+  check: { binary_candidates: [dnsgen] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install dnsgen", estimated_size_mb: 2 }
+  command_template: "dnsgen {{input_file}}"
+  parser: lines_subdomain
+
+# ===================== 3. LIVE HOSTS & HTTP PROBING =========================
+- id: httpx
+  name: httpx (ProjectDiscovery)
+  category: 3
+  phase: 2
+  description: Probe hosts for live HTTP(S) services, titles, tech & status.
+  overlap_group: http_probe
+  input_types: [domain, ip, url, cidr]
+  consumes: web_hosts
+  input_mode: list
+  produces: [url, tech]
+  noise: medium
+  check:
+    binary_candidates: [httpx-toolkit, httpx]
+    verify_cmd: "{{bin}} -version"
+    expected_match: "(?i)projectdiscovery|current version|httpx-toolkit"
+  install: { method: apt, command: "apt-get install -y httpx-toolkit", estimated_size_mb: 25 }
+  command_template: "{{bin}} -silent -l {{input_file}} -sc -title -td -server -ip -cdn -follow-redirects -json -o {{output_file}}"
+  parser: jsonl_httpx
+  proxy_args: "-http-proxy {{proxy}}"
+  header_args: "-H {{header}}"
+  speed: { stealth: "-rl 10 -t 5", normal: "-t 50", aggressive: "-t 150 -rl 300" }
+- id: httprobe
+  name: httprobe
+  category: 3
+  phase: 2
+  overlap_group: http_probe
+  input_types: [domain, ip]
+  consumes: web_hosts
+  input_mode: list
+  produces: [url]
+  noise: medium
+  check: { binary_candidates: [httprobe] }
+  install: { method: apt, command: "apt-get install -y httprobe", estimated_size_mb: 5 }
+  command_template: "bash -c 'httprobe < \"$0\"' {{input_file}}"
+  parser: lines_url
+- id: fping
+  name: fping
+  category: 3
+  phase: 2
+  description: ICMP sweep to find live hosts.
+  overlap_group: host_discovery
+  input_types: [ip, cidr]
+  consumes: cidr_or_ip
+  produces: [ip]
+  noise: medium
+  check: { binary_candidates: [fping] }
+  install: { method: apt, command: "apt-get install -y fping", estimated_size_mb: 1 }
+  command_template: "fping -a -q -g {{target}}"
+  parser: lines_ip
+- id: hping3
+  name: hping3
+  category: 3
+  phase: 2
+  overlap_group: host_discovery
+  overlap_type: noisy_redundant
+  input_types: [ip]
+  consumes: ip
+  requires_root: true
+  noise: high
+  check: { binary_candidates: [hping3] }
+  install: { method: apt, command: "apt-get install -y hping3", estimated_size_mb: 1 }
+  command_template: "hping3 -S -p 80 -c 3 {{target}}"
+- id: arp_scan
+  name: arp-scan
+  category: 3
+  phase: 2
+  description: Layer-2 ARP discovery on the local segment.
+  overlap_group: host_discovery_l2
+  input_types: [cidr]
+  consumes: cidr
+  produces: [ip]
+  requires_root: true
+  check: { binary_candidates: [arp-scan] }
+  install: { method: apt, command: "apt-get install -y arp-scan", estimated_size_mb: 2 }
+  command_template: "arp-scan -q {{target}}"
+  parser: arpscan
+- id: netdiscover
+  name: netdiscover
+  category: 3
+  phase: 2
+  overlap_group: host_discovery_l2
+  input_types: [cidr]
+  consumes: cidr
+  produces: [ip]
+  requires_root: true
+  check: { binary_candidates: [netdiscover] }
+  install: { method: apt, command: "apt-get install -y netdiscover", estimated_size_mb: 1 }
+  command_template: "netdiscover -P -N -r {{target}}"
+- id: nbtscan
+  name: nbtscan
+  category: 3
+  phase: 2
+  overlap_group: netbios
+  input_types: [ip, cidr]
+  consumes: cidr_or_ip
+  check: { binary_candidates: [nbtscan] }
+  install: { method: apt, command: "apt-get install -y nbtscan", estimated_size_mb: 1 }
+  command_template: "nbtscan -r {{target}}"
+
+# ===================== 4. PORT & SERVICE SCANNING ===========================
+- id: nmap
+  name: Nmap
+  category: 4
+  phase: 2
+  description: Service/version detection. Uses ports from naabu/masscan if available.
+  overlap_group: port_scan
+  overlap_type: noisy_redundant
+  input_types: [ip, cidr, domain]
+  consumes: host_ports
+  produces: [port]
+  noise: high
+  load: medium
+  check: { binary_candidates: [nmap] }
+  install: { method: apt, command: "apt-get install -y nmap", estimated_size_mb: 30 }
+  command_template: "nmap -Pn -sV {{ports_args}} -oX {{output_file}} {{target}}"
+  default_ports_args: "--top-ports 1000"
+  parser: xml_nmap
+  proxy_args: ""
+  speed: { stealth: "-T2 --max-rate 50", normal: "-T3", aggressive: "-T4 --min-rate 1000" }
+- id: masscan
+  name: masscan
+  category: 4
+  phase: 2
+  overlap_group: port_scan
+  overlap_type: noisy_redundant
+  input_types: [ip, cidr]
+  consumes: cidr_or_ip
+  produces: [port]
+  requires_root: true
+  noise: high
+  load: high
+  check: { binary_candidates: [masscan] }
+  install: { method: apt, command: "apt-get install -y masscan", estimated_size_mb: 2 }
+  command_template: "masscan {{target}} -p1-65535 -oJ {{output_file}}"
+  parser: json_masscan
+  speed: { stealth: "--rate 100", normal: "--rate 1000", aggressive: "--rate 10000" }
+- id: rustscan
+  name: RustScan
+  category: 4
+  phase: 2
+  overlap_group: port_scan
+  overlap_type: noisy_redundant
+  input_types: [ip, domain]
+  consumes: host
+  produces: [port]
+  noise: high
+  load: medium
+  check: { binary_candidates: [rustscan] }
+  install: { method: apt, command: "apt-get install -y rustscan", estimated_size_mb: 10 }
+  command_template: "rustscan -a {{target}} --greppable"
+  parser: rustscan
+  speed: { stealth: "-b 100 -T 3000", normal: "-b 1500", aggressive: "-b 4500" }
+- id: naabu
+  name: naabu
+  category: 4
+  phase: 2
+  description: Fast SYN/CONNECT port discovery; feeds nmap.
+  overlap_group: port_discovery
+  input_types: [ip, cidr, domain]
+  consumes: host
+  input_mode: list
+  produces: [port]
+  noise: medium
+  check: { binary_candidates: [naabu] }
+  install: { method: apt, command: "apt-get install -y naabu", estimated_size_mb: 20 }
+  command_template: "naabu -silent -list {{input_file}} -top-ports 1000 -json -o {{output_file}}"
+  parser: jsonl_naabu
+  speed: { stealth: "-rate 100 -c 5", normal: "-rate 1000", aggressive: "-rate 5000 -c 50" }
+- id: unicornscan
+  name: unicornscan
+  category: 4
+  phase: 2
+  overlap_group: port_scan
+  overlap_type: noisy_redundant
+  input_types: [ip, cidr]
+  consumes: cidr_or_ip
+  requires_root: true
+  noise: high
+  check: { binary_candidates: [unicornscan] }
+  install: { method: apt, command: "apt-get install -y unicornscan", estimated_size_mb: 3 }
+  command_template: "unicornscan -mT {{target}}:a"
+- id: zmap
+  name: ZMap
+  category: 4
+  phase: 2
+  overlap_group: port_scan
+  overlap_type: noisy_redundant
+  input_types: [cidr]
+  consumes: cidr
+  produces: [ip]
+  requires_root: true
+  noise: high
+  load: high
+  check: { binary_candidates: [zmap] }
+  install: { method: apt, command: "apt-get install -y zmap", estimated_size_mb: 3 }
+  command_template: "zmap -p 443 {{target}} -o {{output_file}}"
+  parser: lines_ip
+  speed: { stealth: "-r 100", normal: "-r 10000", aggressive: "" }
+- id: onesixtyone
+  name: onesixtyone
+  category: 4
+  phase: 2
+  description: SNMP community string check.
+  overlap_group: snmp
+  input_types: [ip]
+  consumes: ip
+  noise: medium
+  check: { binary_candidates: [onesixtyone] }
+  install: { method: apt, command: "apt-get install -y onesixtyone", estimated_size_mb: 1 }
+  command_template: "onesixtyone {{target}} public"
+- id: snmpwalk
+  name: snmpwalk
+  category: 4
+  phase: 3
+  overlap_group: snmp
+  input_types: [ip]
+  consumes: ip
+  check: { binary_candidates: [snmpwalk] }
+  install: { method: apt, command: "apt-get install -y snmp", estimated_size_mb: 3 }
+  command_template: "snmpwalk -v2c -c public {{target}}"
+- id: smtp_user_enum
+  name: smtp-user-enum
+  category: 4
+  phase: 3
+  overlap_group: smtp
+  input_types: [ip, domain]
+  consumes: host
+  noise: medium
+  check: { binary_candidates: [smtp-user-enum] }
+  install: { method: apt, command: "apt-get install -y smtp-user-enum", estimated_size_mb: 1 }
+  wordlist: { supported_types: [usernames], format: txt, has_native_default: false, app_default_id: usernames_top, flag_template: "-U {{wordlist}}" }
+  command_template: "smtp-user-enum -M VRFY {{wordlist_args}} -t {{target}}"
+- id: ike_scan
+  name: ike-scan
+  category: 4
+  phase: 2
+  overlap_group: vpn
+  input_types: [ip]
+  consumes: ip
+  requires_root: true
+  check: { binary_candidates: [ike-scan] }
+  install: { method: apt, command: "apt-get install -y ike-scan", estimated_size_mb: 1 }
+  command_template: "ike-scan -M {{target}}"
+
+# ===================== 5. FINGERPRINT / TECH / WAF ==========================
+- id: whatweb
+  name: WhatWeb
+  category: 5
+  phase: 3
+  overlap_group: tech_fingerprint
+  input_types: [url, domain]
+  consumes: url
+  produces: [tech]
+  check: { binary_candidates: [whatweb] }
+  install: { method: apt, command: "apt-get install -y whatweb", estimated_size_mb: 5 }
+  command_template: "whatweb --color=never -a 1 --log-json={{output_file}} {{target}}"
+  parser: json_whatweb
+  proxy_args: "--proxy {{proxy}}"
+  header_args: "--header {{header}}"
+- id: wappalyzer
+  name: Wappalyzer CLI
+  category: 5
+  phase: 3
+  overlap_group: tech_fingerprint
+  input_types: [url]
+  consumes: url
+  produces: [tech]
+  check: { binary_candidates: [wappalyzer] }
+  install: { method: github_release, requires_sudo: false, command: "npm install -g wappalyzer-cli 2>/dev/null || echo 'Requires Node.js; see https://github.com/gokulapap/wappalyzer-cli'", estimated_size_mb: 50 }
+  command_template: "wappalyzer {{target}}"
+- id: webanalyze
+  name: webanalyze
+  category: 5
+  phase: 3
+  overlap_group: tech_fingerprint
+  input_types: [url]
+  consumes: url
+  produces: [tech]
+  check: { binary_candidates: [webanalyze] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/rverton/webanalyze/cmd/webanalyze@latest && webanalyze -update", estimated_size_mb: 10 }
+  command_template: "webanalyze -silent -host {{target}} -output json"
+- id: wpscan
+  name: WPScan
+  category: 5
+  phase: 3
+  subgroup: CMS
+  overlap_group: cms_scan
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [wpscan], requires_api_key: WPSCAN_API_TOKEN }
+  install: { method: apt, command: "apt-get install -y wpscan", estimated_size_mb: 40 }
+  command_template: "wpscan --url {{target}} --no-banner -f json -o {{output_file}}"
+  proxy_args: "--proxy {{proxy}}"
+- id: joomscan
+  name: JoomScan
+  category: 5
+  phase: 3
+  subgroup: CMS
+  overlap_group: cms_scan
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [joomscan] }
+  install: { method: apt, command: "apt-get install -y joomscan", estimated_size_mb: 3 }
+  command_template: "joomscan -u {{target}}"
+- id: droopescan
+  name: droopescan
+  category: 5
+  phase: 3
+  subgroup: CMS
+  overlap_group: cms_scan
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [droopescan] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install droopescan", estimated_size_mb: 5 }
+  command_template: "droopescan scan -u {{target}}"
+- id: cmseek
+  name: CMSeeK
+  category: 5
+  phase: 3
+  subgroup: CMS
+  overlap_group: cms_scan
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [cmseek] }
+  install: { method: apt, command: "apt-get install -y cmseek", estimated_size_mb: 3 }
+  command_template: "cmseek --batch -u {{target}}"
+- id: wafw00f
+  name: wafw00f
+  category: 5
+  phase: 3
+  description: Identify WAF products in front of the target.
+  overlap_group: waf_detect
+  input_types: [url, domain]
+  consumes: url
+  produces: [tech]
+  check: { binary_candidates: [wafw00f] }
+  install: { method: apt, command: "apt-get install -y wafw00f", estimated_size_mb: 2 }
+  command_template: "wafw00f {{target}} -f json -o {{output_file}}"
+  parser: json_wafw00f
+  proxy_args: "-p {{proxy}}"
+- id: identywaf
+  name: identYwaf
+  category: 5
+  phase: 3
+  overlap_group: waf_detect
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [identywaf, identYwaf.py] }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/stamparm/identYwaf ~/tools/identYwaf && ln -sf ~/tools/identYwaf/identYwaf.py ~/.local/bin/identywaf", estimated_size_mb: 2 }
+  command_template: "identywaf {{target}}"
+- id: gowitness
+  name: gowitness
+  category: 5
+  phase: 3
+  subgroup: Screenshots
+  description: Headless Chrome screenshots of live web apps.
+  overlap_group: screenshot
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  produces: [screenshot]
+  load: high
+  check: { binary_candidates: [gowitness] }
+  install: { method: apt, command: "apt-get install -y gowitness", estimated_size_mb: 30 }
+  command_template: "gowitness scan file -f {{input_file}} -s {{output_dir}}/screenshots --write-jsonl --write-jsonl-file {{output_file}}"
+  parser: jsonl_gowitness
+- id: eyewitness
+  name: EyeWitness
+  category: 5
+  phase: 3
+  subgroup: Screenshots
+  overlap_group: screenshot
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  load: high
+  check: { binary_candidates: [eyewitness] }
+  install: { method: apt, command: "apt-get install -y eyewitness", estimated_size_mb: 100 }
+  command_template: "eyewitness --web -f {{input_file}} -d {{output_dir}}/eyewitness --no-prompt"
+- id: aquatone
+  name: Aquatone
+  category: 5
+  phase: 3
+  subgroup: Screenshots
+  overlap_group: screenshot
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  load: high
+  check: { binary_candidates: [aquatone] }
+  install: { method: github_release, requires_sudo: false, command: "mkdir -p ~/.local/bin && cd /tmp && wget -q https://github.com/michenriksen/aquatone/releases/download/v1.7.0/aquatone_linux_amd64_1.7.0.zip -O aq.zip && unzip -o aq.zip aquatone -d ~/.local/bin", estimated_size_mb: 15 }
+  command_template: "bash -c 'cat \"$0\" | aquatone -out \"$1\"' {{input_file}} {{output_dir}}/aquatone"
+- id: webscreenshot
+  name: webscreenshot
+  category: 5
+  phase: 3
+  subgroup: Screenshots
+  overlap_group: screenshot
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  load: high
+  check: { binary_candidates: [webscreenshot] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install webscreenshot", estimated_size_mb: 3 }
+  command_template: "webscreenshot -i {{input_file}} -o {{output_dir}}/webscreenshot"
+- id: cutycapt
+  name: CutyCapt
+  category: 5
+  phase: 3
+  subgroup: Screenshots
+  overlap_group: screenshot
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  check: { binary_candidates: [cutycapt] }
+  install: { method: apt, command: "apt-get install -y cutycapt", estimated_size_mb: 2 }
+  command_template: "cutycapt --url={{target}} --out={{output_file}}.png"
+
+# ===================== 6. DIR / API / PARAM / VHOST =========================
+- id: ffuf
+  name: ffuf
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  description: Fast web fuzzer for content discovery.
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  load: medium
+  check: { binary_candidates: [ffuf] }
+  install: { method: apt, command: "apt-get install -y ffuf", estimated_size_mb: 8 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: false, app_default_id: common, flag_template: "-w {{wordlist}}" }
+  command_template: "ffuf -s -u {{target}}/FUZZ {{wordlist_args}} -mc 200,204,301,302,307,401,403,405 -of json -o {{output_file}}"
+  parser: json_ffuf
+  proxy_args: "-x {{proxy}}"
+  header_args: "-H {{header}}"
+  speed: { stealth: "-rate 10 -t 5", normal: "-t 40", aggressive: "-t 100" }
+- id: feroxbuster
+  name: feroxbuster
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  load: medium
+  check: { binary_candidates: [feroxbuster] }
+  install: { method: apt, command: "apt-get install -y feroxbuster", estimated_size_mb: 10 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: false, app_default_id: common, flag_template: "-w {{wordlist}}" }
+  command_template: "feroxbuster -u {{target}} {{wordlist_args}} --silent --json -o {{output_file}}"
+  parser: jsonl_feroxbuster
+  proxy_args: "-p {{proxy}}"
+  header_args: "-H {{header}}"
+  speed: { stealth: "--rate-limit 10 -t 5 -d 1", normal: "-t 50 -d 2", aggressive: "-t 100 -d 3" }
+- id: gobuster
+  name: Gobuster (dir)
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  check: { binary_candidates: [gobuster] }
+  install: { method: apt, command: "apt-get install -y gobuster", estimated_size_mb: 8 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: false, app_default_id: common, flag_template: "-w {{wordlist}}" }
+  command_template: "gobuster dir -q -u {{target}} {{wordlist_args}} -o {{output_file}}"
+  parser: gobuster
+  proxy_args: "--proxy {{proxy}}"
+  header_args: "-H {{header}}"
+  speed: { stealth: "-t 5 --delay 200ms", normal: "-t 20", aggressive: "-t 80" }
+- id: wfuzz
+  name: wfuzz
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  check: { binary_candidates: [wfuzz] }
+  install: { method: apt, command: "apt-get install -y wfuzz", estimated_size_mb: 5 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: false, app_default_id: common, flag_template: "-w {{wordlist}}" }
+  command_template: "wfuzz -c {{wordlist_args}} --hc 404 -f {{output_file}},json {{target}}/FUZZ"
+  proxy_args: "-p {{proxy}}"
+- id: dirsearch
+  name: dirsearch
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  check: { binary_candidates: [dirsearch] }
+  install: { method: apt, command: "apt-get install -y dirsearch", estimated_size_mb: 5 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: true, app_default_id: null, flag_template: "-w {{wordlist}}" }
+  command_template: "dirsearch -q -u {{target}} {{wordlist_args}} --format=json -o {{output_file}}"
+  proxy_args: "--proxy {{proxy}}"
+- id: dirb
+  name: DIRB
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  check: { binary_candidates: [dirb] }
+  install: { method: apt, command: "apt-get install -y dirb", estimated_size_mb: 2 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: true, app_default_id: null, flag_template: "{{wordlist}}" }
+  command_template: "dirb {{target}} {{wordlist_args}} -S -o {{output_file}}"
+  proxy_args: "-p {{proxy}}"
+- id: dirbuster
+  name: DirBuster (headless)
+  category: 6
+  phase: 3
+  subgroup: Dir / File
+  overlap_group: dir_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  noise: high
+  load: high
+  check: { binary_candidates: [dirbuster] }
+  install: { method: apt, command: "apt-get install -y dirbuster", estimated_size_mb: 10 }
+  wordlist: { supported_types: [web_dir], format: txt, has_native_default: false, app_default_id: common, flag_template: "-l {{wordlist}}" }
+  command_template: "dirbuster -H -u {{target}} {{wordlist_args}} -r {{output_file}}"
+- id: kiterunner
+  name: Kiterunner
+  category: 6
+  phase: 3
+  subgroup: API
+  description: Context-aware API route discovery using .kite route sets.
+  overlap_group: api_brute
+  input_types: [url]
+  consumes: url
+  produces: [directory]
+  noise: high
+  check: { binary_candidates: [kr, kiterunner] }
+  install: { method: github_release, requires_sudo: false, command: "mkdir -p ~/.local/bin && cd /tmp && wget -q https://github.com/assetnote/kiterunner/releases/download/v1.0.2/kiterunner_1.0.2_linux_amd64.tar.gz -O kr.tgz && tar xzf kr.tgz kr && mv kr ~/.local/bin/", estimated_size_mb: 20 }
+  wordlist: { supported_types: [api_routes], format: kite, has_native_default: false, app_default_id: routes_small, flag_template: "-w {{wordlist}}" }
+  command_template: "{{bin}} scan {{target}} {{wordlist_args}} -x 10 -o text"
+  header_args: "-H {{header}}"
+- id: arjun
+  name: Arjun
+  category: 6
+  phase: 3
+  subgroup: Parameters
+  overlap_group: param_discovery
+  input_types: [url]
+  consumes: url
+  produces: [param]
+  noise: medium
+  check: { binary_candidates: [arjun] }
+  install: { method: apt, command: "apt-get install -y arjun", estimated_size_mb: 3 }
+  wordlist: { supported_types: [params], format: txt, has_native_default: true, app_default_id: null, flag_template: "-w {{wordlist}}" }
+  command_template: "arjun -u {{target}} {{wordlist_args}} -oJ {{output_file}}"
+  parser: json_arjun
+  header_args: "--headers {{header}}"
+- id: paramspider
+  name: ParamSpider
+  category: 6
+  phase: 3
+  subgroup: Parameters
+  overlap_group: param_discovery
+  input_types: [domain]
+  consumes: domain
+  produces: [url]
+  passive: true
+  check: { binary_candidates: [paramspider] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install git+https://github.com/devanshbatham/paramspider", estimated_size_mb: 2 }
+  command_template: "paramspider -d {{target}}"
+- id: x8
+  name: x8
+  category: 6
+  phase: 3
+  subgroup: Parameters
+  overlap_group: param_discovery
+  input_types: [url]
+  consumes: url
+  produces: [param]
+  noise: medium
+  check: { binary_candidates: [x8] }
+  install: { method: github_release, requires_sudo: false, command: "cargo install x8", estimated_size_mb: 15 }
+  wordlist: { supported_types: [params], format: txt, has_native_default: false, app_default_id: params, flag_template: "-w {{wordlist}}" }
+  command_template: "x8 -u {{target}} {{wordlist_args}} -O json -o {{output_file}}"
+  proxy_args: "-x {{proxy}}"
+- id: ffuf_vhost
+  name: ffuf (vhost mode)
+  category: 6
+  phase: 3
+  subgroup: VHost
+  overlap_group: vhost_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [subdomain]
+  noise: high
+  check: { binary_candidates: [ffuf] }
+  install: { method: apt, command: "apt-get install -y ffuf", estimated_size_mb: 8 }
+  wordlist: { supported_types: [vhost], format: txt, has_native_default: false, app_default_id: vhosts, flag_template: "-w {{wordlist}}" }
+  command_template: "ffuf -s -u {{target}} -H Host:FUZZ.{{root_domain}} {{wordlist_args}} -ac -of json -o {{output_file}}"
+  parser: json_ffuf
+  proxy_args: "-x {{proxy}}"
+- id: gobuster_vhost
+  name: Gobuster (vhost)
+  category: 6
+  phase: 3
+  subgroup: VHost
+  overlap_group: vhost_brute
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  noise: high
+  check: { binary_candidates: [gobuster] }
+  install: { method: apt, command: "apt-get install -y gobuster", estimated_size_mb: 8 }
+  wordlist: { supported_types: [vhost], format: txt, has_native_default: false, app_default_id: vhosts, flag_template: "-w {{wordlist}}" }
+  command_template: "gobuster vhost -q --append-domain -u {{target}} {{wordlist_args}} -o {{output_file}}"
+- id: vhostscan
+  name: VHostScan
+  category: 6
+  phase: 3
+  subgroup: VHost
+  overlap_group: vhost_brute
+  overlap_type: noisy_redundant
+  input_types: [ip, domain]
+  consumes: host
+  noise: high
+  check: { binary_candidates: [VHostScan, vhostscan] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install git+https://github.com/codingo/VHostScan", estimated_size_mb: 5 }
+  wordlist: { supported_types: [vhost], format: txt, has_native_default: true, app_default_id: null, flag_template: "-w {{wordlist}}" }
+  command_template: "{{bin}} -t {{target}} {{wordlist_args}} -oJ {{output_file}}"
+
+# ===================== 7. CRAWL / URLS / JS =================================
+- id: katana
+  name: Katana
+  category: 7
+  phase: 3
+  subgroup: Crawlers
+  description: Next-gen crawler with JS parsing.
+  overlap_group: url_collection
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  produces: [endpoint]
+  noise: medium
+  load: medium
+  check: { binary_candidates: [katana] }
+  install: { method: apt, command: "apt-get install -y katana", estimated_size_mb: 30 }
+  command_template: "katana -silent -list {{input_file}} -d 3 -jc -j -o {{output_file}}"
+  parser: jsonl_katana
+  proxy_args: "-proxy {{proxy}}"
+  header_args: "-H {{header}}"
+  speed: { stealth: "-rl 10 -c 2", normal: "-c 10", aggressive: "-c 30" }
+- id: gospider
+  name: GoSpider
+  category: 7
+  phase: 3
+  subgroup: Crawlers
+  overlap_group: url_collection
+  input_types: [url]
+  consumes: url
+  produces: [endpoint]
+  noise: medium
+  check: { binary_candidates: [gospider] }
+  install: { method: apt, command: "apt-get install -y gospider", estimated_size_mb: 10 }
+  command_template: "gospider -q -s {{target}} -d 2"
+  parser: lines_url
+  proxy_args: "-p {{proxy}}"
+- id: hakrawler
+  name: hakrawler
+  category: 7
+  phase: 3
+  subgroup: Crawlers
+  overlap_group: url_collection
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  produces: [endpoint]
+  noise: medium
+  check: { binary_candidates: [hakrawler] }
+  install: { method: apt, command: "apt-get install -y hakrawler", estimated_size_mb: 8 }
+  command_template: "bash -c 'hakrawler -subs < \"$0\"' {{input_file}}"
+  parser: lines_url
+- id: gau
+  name: gau
+  category: 7
+  phase: 3
+  subgroup: Archives
+  overlap_group: url_collection
+  input_types: [domain]
+  consumes: domain
+  produces: [endpoint]
+  passive: true
+  check: { binary_candidates: [gau, getallurls] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/lc/gau/v2/cmd/gau@latest", estimated_size_mb: 10 }
+  command_template: "{{bin}} --subs {{target}} --o {{output_file}}"
+  parser: lines_url
+- id: waybackurls
+  name: waybackurls
+  category: 7
+  phase: 3
+  subgroup: Archives
+  overlap_group: url_collection
+  input_types: [domain]
+  consumes: domain
+  produces: [endpoint]
+  passive: true
+  check: { binary_candidates: [waybackurls] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/tomnomnom/waybackurls@latest", estimated_size_mb: 5 }
+  command_template: "waybackurls {{target}}"
+  parser: lines_url
+- id: waymore
+  name: waymore
+  category: 7
+  phase: 3
+  subgroup: Archives
+  overlap_group: url_collection
+  input_types: [domain]
+  consumes: domain
+  produces: [endpoint]
+  passive: true
+  check: { binary_candidates: [waymore] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install waymore", estimated_size_mb: 5 }
+  command_template: "waymore -i {{target}} -mode U -oU {{output_file}}"
+  parser: lines_url
+- id: photon
+  name: Photon
+  category: 7
+  phase: 3
+  subgroup: Crawlers
+  overlap_group: url_collection
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [photon] }
+  install: { method: apt, command: "apt-get install -y photon", estimated_size_mb: 3 }
+  command_template: "photon -u {{target}} -o {{output_dir}}/photon"
+- id: cewl
+  name: CeWL
+  category: 7
+  phase: 3
+  subgroup: Crawlers
+  description: Build a target-specific wordlist from site content.
+  overlap_group: wordlist_gen
+  input_types: [url]
+  consumes: url
+  noise: medium
+  check: { binary_candidates: [cewl] }
+  install: { method: apt, command: "apt-get install -y cewl", estimated_size_mb: 2 }
+  command_template: "cewl -d 2 -m 5 -w {{output_file}} {{target}}"
+  proxy_args: "--proxy_host {{proxy}}"
+- id: linkfinder
+  name: LinkFinder
+  category: 7
+  phase: 3
+  subgroup: JavaScript
+  overlap_group: js_analysis
+  input_types: [url]
+  consumes: url
+  produces: [endpoint]
+  check: { binary_candidates: [linkfinder, linkfinder.py] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install git+https://github.com/GerbenJavado/LinkFinder", estimated_size_mb: 2 }
+  command_template: "{{bin}} -i {{target}} -d -o cli"
+- id: xnlinkfinder
+  name: xnLinkFinder
+  category: 7
+  phase: 3
+  subgroup: JavaScript
+  overlap_group: js_analysis
+  input_types: [url, domain]
+  consumes: url
+  produces: [endpoint]
+  check: { binary_candidates: [xnLinkFinder, xnlinkfinder] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install xnLinkFinder", estimated_size_mb: 3 }
+  command_template: "{{bin}} -i {{target}} -o {{output_file}} -sf {{root_domain}}"
+  parser: lines_url
+- id: secretfinder
+  name: SecretFinder
+  category: 7
+  phase: 3
+  subgroup: JavaScript
+  overlap_group: secrets
+  input_types: [url]
+  consumes: url
+  check: { binary_candidates: [secretfinder, SecretFinder.py] }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/m4ll0k/SecretFinder ~/tools/SecretFinder && pipx install --spec ~/tools/SecretFinder secretfinder || true", estimated_size_mb: 2 }
+  command_template: "{{bin}} -i {{target}} -e -o cli"
+- id: subjs
+  name: subjs
+  category: 7
+  phase: 3
+  subgroup: JavaScript
+  overlap_group: js_collection
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  produces: [endpoint]
+  check: { binary_candidates: [subjs] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/lc/subjs@latest", estimated_size_mb: 5 }
+  command_template: "subjs -i {{input_file}}"
+  parser: lines_url
+- id: jsluice
+  name: jsluice
+  category: 7
+  phase: 3
+  subgroup: JavaScript
+  overlap_group: js_analysis
+  input_types: [url]
+  consumes: url
+  check: { binary_candidates: [jsluice] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/BishopFox/jsluice/cmd/jsluice@latest", estimated_size_mb: 8 }
+  command_template: "bash -c 'curl -sk \"$0\" -o /tmp/rf_js.js && jsluice urls /tmp/rf_js.js' {{target}}"
+- id: trufflehog
+  name: TruffleHog
+  category: 7
+  phase: 4
+  subgroup: Secrets
+  description: Verified secret scanning of public git repos (enter repo URL).
+  overlap_group: secrets
+  input_types: [url]
+  consumes: url
+  passive: true
+  check: { binary_candidates: [trufflehog] }
+  install: { method: apt, command: "apt-get install -y trufflehog", estimated_size_mb: 80 }
+  command_template: "trufflehog git {{target}} --json --no-update"
+- id: gitleaks
+  name: Gitleaks
+  category: 7
+  phase: 4
+  subgroup: Secrets
+  overlap_group: secrets
+  input_types: [url]
+  consumes: url
+  passive: true
+  check: { binary_candidates: [gitleaks] }
+  install: { method: apt, command: "apt-get install -y gitleaks", estimated_size_mb: 15 }
+  command_template: "bash -c 'rm -rf /tmp/rf_repo && git clone -q --depth 50 \"$0\" /tmp/rf_repo && gitleaks detect -s /tmp/rf_repo -f json -r \"$1\"' {{target}} {{output_file}}"
+
+# ===================== 8. SSL / TLS =========================================
+- id: testssl
+  name: testssl.sh
+  category: 8
+  phase: 3
+  description: Comprehensive TLS/SSL configuration audit.
+  overlap_group: tls_scan
+  overlap_type: noisy_redundant
+  input_types: [url, domain, ip]
+  consumes: tls_hosts
+  produces: [tls]
+  load: medium
+  check: { binary_candidates: [testssl, testssl.sh] }
+  install: { method: apt, command: "apt-get install -y testssl.sh", estimated_size_mb: 10 }
+  command_template: "{{bin}} --quiet --color 0 --warnings off --jsonfile {{output_file}} {{target}}"
+  parser: json_testssl
+  speed: { stealth: "--fast", normal: "", aggressive: "--parallel" }
+- id: sslscan
+  name: sslscan
+  category: 8
+  phase: 3
+  overlap_group: tls_scan
+  overlap_type: noisy_redundant
+  input_types: [url, domain, ip]
+  consumes: tls_hosts
+  produces: [tls]
+  check: { binary_candidates: [sslscan] }
+  install: { method: apt, command: "apt-get install -y sslscan", estimated_size_mb: 2 }
+  command_template: "sslscan --no-colour --xml={{output_file}} {{target}}"
+- id: sslyze
+  name: SSLyze
+  category: 8
+  phase: 3
+  overlap_group: tls_scan
+  overlap_type: noisy_redundant
+  input_types: [url, domain, ip]
+  consumes: tls_hosts
+  produces: [tls]
+  check: { binary_candidates: [sslyze] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install sslyze", estimated_size_mb: 15 }
+  command_template: "sslyze --json_out={{output_file}} {{target}}"
+- id: tlssled
+  name: TLSSLed
+  category: 8
+  phase: 3
+  overlap_group: tls_scan
+  overlap_type: noisy_redundant
+  input_types: [domain, ip]
+  consumes: tls_hosts_split
+  check: { binary_candidates: [tlssled] }
+  install: { method: apt, command: "apt-get install -y tlssled", estimated_size_mb: 1 }
+  command_template: "tlssled {{host}} {{port}}"
+- id: openssl
+  name: OpenSSL s_client
+  category: 8
+  phase: 3
+  description: Grab certificate chain & SANs.
+  overlap_group: tls_cert
+  input_types: [url, domain, ip]
+  consumes: tls_hosts_split
+  check: { binary_candidates: [openssl] }
+  install: { method: apt, command: "apt-get install -y openssl", estimated_size_mb: 3 }
+  command_template: "bash -c 'echo | openssl s_client -connect \"$0:$1\" -servername \"$0\" -showcerts 2>/dev/null | openssl x509 -noout -subject -issuer -dates -ext subjectAltName' {{host}} {{port}}"
+
+# ===================== 9. CLOUD =============================================
+- id: cloud_enum
+  name: cloud_enum
+  category: 9
+  phase: 4
+  description: Multi-cloud bucket/app enumeration via keyword permutations.
+  overlap_group: cloud_bucket
+  input_types: [domain, org_keyword]
+  consumes: keyword
+  noise: medium
+  check: { binary_candidates: [cloud_enum] }
+  install: { method: apt, command: "apt-get install -y cloud-enum", estimated_size_mb: 3 }
+  command_template: "cloud_enum -k {{target}} -l {{output_file}}"
+- id: s3scanner
+  name: S3Scanner
+  category: 9
+  phase: 4
+  overlap_group: cloud_bucket
+  input_types: [domain, org_keyword]
+  consumes: keyword
+  check: { binary_candidates: [s3scanner] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/sa7mon/s3scanner@latest", estimated_size_mb: 10 }
+  command_template: "s3scanner -bucket {{target}} -json"
+- id: awscli
+  name: AWS CLI (anon S3 ls)
+  category: 9
+  phase: 4
+  overlap_group: cloud_cli
+  input_types: [org_keyword, domain]
+  consumes: keyword
+  check: { binary_candidates: [aws] }
+  install: { method: apt, command: "apt-get install -y awscli", estimated_size_mb: 60 }
+  command_template: "aws s3 ls s3://{{target}} --no-sign-request"
+- id: scoutsuite
+  name: ScoutSuite
+  category: 9
+  phase: 4
+  description: Cloud account audit (requires your own authorised credentials).
+  overlap_group: cloud_audit
+  input_types: [org_keyword]
+  consumes: none
+  passive: true
+  load: medium
+  check: { binary_candidates: [scout], requires_api_key: AWS_PROFILE }
+  install: { method: pipx, requires_sudo: false, command: "pipx install scoutsuite", estimated_size_mb: 40 }
+  command_template: "scout aws --no-browser --report-dir {{output_dir}}/scoutsuite"
+- id: gcpbucketbrute
+  name: GCPBucketBrute
+  category: 9
+  phase: 4
+  overlap_group: cloud_bucket
+  input_types: [org_keyword, domain]
+  consumes: keyword
+  check: { binary_candidates: [gcpbucketbrute, gcpbucketbrute.py] }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/RhinoSecurityLabs/GCPBucketBrute ~/tools/GCPBucketBrute && pipx install --spec ~/tools/GCPBucketBrute gcpbucketbrute || true", estimated_size_mb: 2 }
+  command_template: "{{bin}} -k {{target}} -u"
+- id: microburst
+  name: MicroBurst (Azure)
+  category: 9
+  phase: 4
+  overlap_group: cloud_bucket
+  input_types: [org_keyword, domain]
+  consumes: keyword
+  check: { binary_candidates: [pwsh], post_check_path: "~/tools/MicroBurst/MicroBurst.psm1" }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/NetSPI/MicroBurst ~/tools/MicroBurst", estimated_size_mb: 5 }
+  command_template: "pwsh -NoProfile -Command \"Import-Module ~/tools/MicroBurst/MicroBurst.psm1; Invoke-EnumerateAzureSubDomains -Base {{target}}\""
+
+# ===================== 10. MISCONFIG / TAKEOVER / LIGHT VULN ================
+- id: nuclei
+  name: Nuclei
+  category: 10
+  phase: 4
+  description: Template-based misconfiguration & exposure detection.
+  overlap_group: vuln_scan
+  overlap_type: noisy_redundant
+  input_types: [url, domain, ip]
+  consumes: url
+  input_mode: list
+  produces: [vuln]
+  noise: high
+  load: high
+  check: { binary_candidates: [nuclei], post_check_path: "~/nuclei-templates", setup_action: "nuclei -update-templates" }
+  install: { method: apt, command: "apt-get install -y nuclei", estimated_size_mb: 60 }
+  command_template: "nuclei -silent -l {{input_file}} -severity low,medium,high,critical -jsonl -o {{output_file}}"
+  parser: jsonl_nuclei
+  proxy_args: "-proxy {{proxy}}"
+  header_args: "-H {{header}}"
+  speed: { stealth: "-rl 10 -c 5", normal: "-rl 150", aggressive: "-rl 500 -c 50" }
+- id: nikto
+  name: Nikto
+  category: 10
+  phase: 4
+  overlap_group: vuln_scan
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  produces: [vuln]
+  noise: high
+  check: { binary_candidates: [nikto] }
+  install: { method: apt, command: "apt-get install -y nikto", estimated_size_mb: 5 }
+  command_template: "nikto -h {{target}} -ask no -Format json -o {{output_file}}"
+  parser: json_nikto
+  proxy_args: "-useproxy {{proxy}}"
+- id: wapiti
+  name: Wapiti
+  category: 10
+  phase: 4
+  overlap_group: vuln_scan
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  noise: high
+  load: high
+  check: { binary_candidates: [wapiti] }
+  install: { method: apt, command: "apt-get install -y wapiti", estimated_size_mb: 20 }
+  command_template: "wapiti -u {{target}} --flush-session -f json -o {{output_file}}"
+  proxy_args: "-p {{proxy}}"
+- id: skipfish
+  name: skipfish
+  category: 10
+  phase: 4
+  overlap_group: vuln_scan
+  overlap_type: noisy_redundant
+  input_types: [url]
+  consumes: url
+  noise: high
+  load: high
+  check: { binary_candidates: [skipfish] }
+  install: { method: apt, command: "apt-get install -y skipfish", estimated_size_mb: 5 }
+  command_template: "skipfish -u -o {{output_dir}}/skipfish {{target}}"
+- id: subzy
+  name: subzy
+  category: 10
+  phase: 4
+  subgroup: Takeover
+  overlap_group: takeover
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [vuln]
+  check: { binary_candidates: [subzy] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/PentestPad/subzy@latest", estimated_size_mb: 8 }
+  command_template: "subzy run --targets {{input_file}} --hide_fails"
+- id: subjack
+  name: subjack
+  category: 10
+  phase: 4
+  subgroup: Takeover
+  overlap_group: takeover
+  input_types: [domain]
+  consumes: host_names
+  input_mode: list
+  produces: [vuln]
+  check: { binary_candidates: [subjack] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/haccer/subjack@latest", estimated_size_mb: 8 }
+  command_template: "subjack -w {{input_file}} -ssl -a -o {{output_file}}"
+- id: corsy
+  name: Corsy
+  category: 10
+  phase: 4
+  subgroup: CORS / CRLF / XSS
+  overlap_group: cors
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  check: { binary_candidates: [corsy, corsy.py] }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/s0md3v/Corsy ~/tools/Corsy && ln -sf ~/tools/Corsy/corsy.py ~/.local/bin/corsy", estimated_size_mb: 1 }
+  command_template: "{{bin}} -i {{input_file}} -o {{output_file}}"
+- id: corscanner
+  name: CORScanner
+  category: 10
+  phase: 4
+  subgroup: CORS / CRLF / XSS
+  overlap_group: cors
+  input_types: [url]
+  consumes: url
+  check: { binary_candidates: [cors, corscanner] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install corscanner", estimated_size_mb: 2 }
+  command_template: "{{bin}} -u {{target}}"
+- id: crlfuzz
+  name: CRLFuzz
+  category: 10
+  phase: 4
+  subgroup: CORS / CRLF / XSS
+  overlap_group: crlf
+  input_types: [url]
+  consumes: url
+  input_mode: list
+  noise: medium
+  check: { binary_candidates: [crlfuzz] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/dwisiswant0/crlfuzz/cmd/crlfuzz@latest", estimated_size_mb: 5 }
+  command_template: "crlfuzz -s -l {{input_file}} -o {{output_file}}"
+  proxy_args: "-x {{proxy}}"
+- id: dalfox
+  name: Dalfox
+  category: 10
+  phase: 4
+  subgroup: CORS / CRLF / XSS
+  overlap_group: xss
+  input_types: [url]
+  consumes: endpoints
+  input_mode: list
+  noise: high
+  check: { binary_candidates: [dalfox] }
+  install: { method: go, requires_sudo: false, command: "go install github.com/hahwul/dalfox/v2@latest", estimated_size_mb: 15 }
+  command_template: "dalfox file {{input_file}} --silence --format json -o {{output_file}}"
+  proxy_args: "--proxy {{proxy}}"
+  header_args: "-H {{header}}"
+- id: spoofcheck
+  name: spoofcheck
+  category: 10
+  phase: 4
+  description: Checks SPF/DMARC for email spoofability.
+  overlap_group: email_sec
+  input_types: [domain]
+  consumes: domain
+  passive: true
+  check: { binary_candidates: [spoofcheck, spoofcheck.py] }
+  install: { method: git, requires_sudo: false, command: "git clone --depth 1 https://github.com/BishopFox/spoofcheck ~/tools/spoofcheck && pipx install --spec ~/tools/spoofcheck spoofcheck || true", estimated_size_mb: 1 }
+  command_template: "{{bin}} {{target}}"
+
+# ===================== 11. OSINT ============================================
+- id: theharvester
+  name: theHarvester
+  category: 11
+  phase: 4
+  overlap_group: osint_email
+  input_types: [domain]
+  consumes: domain
+  produces: [subdomain]
+  passive: true
+  check: { binary_candidates: [theHarvester, theharvester] }
+  install: { method: apt, command: "apt-get install -y theharvester", estimated_size_mb: 20 }
+  command_template: "{{bin}} -d {{target}} -b all -f {{output_file}}"
+- id: recon_ng
+  name: recon-ng
+  category: 11
+  phase: 4
+  overlap_group: osint_framework
+  input_types: [domain]
+  consumes: domain
+  passive: true
+  check: { binary_candidates: [recon-ng] }
+  install: { method: apt, command: "apt-get install -y recon-ng", estimated_size_mb: 10 }
+  command_template: "recon-cli -w reconforge -C \"db insert domains {{target}}\""
+- id: spiderfoot
+  name: SpiderFoot
+  category: 11
+  phase: 4
+  overlap_group: osint_framework
+  input_types: [domain, ip, org_keyword]
+  consumes: host
+  passive: true
+  load: high
+  check: { binary_candidates: [spiderfoot, sf.py] }
+  install: { method: apt, command: "apt-get install -y spiderfoot", estimated_size_mb: 30 }
+  command_template: "{{bin}} -s {{target}} -u passive -o json -q"
+- id: maltego
+  name: Maltego
+  category: 11
+  phase: 4
+  description: GUI application - launches separately (not automated).
+  overlap_group: osint_framework
+  input_types: [domain, org_keyword]
+  consumes: none
+  passive: true
+  check: { binary_candidates: [maltego] }
+  install: { method: apt, command: "apt-get install -y maltego", estimated_size_mb: 300 }
+  command_template: "echo Maltego is a GUI tool; launch it manually with: maltego"
+- id: sherlock
+  name: Sherlock
+  category: 11
+  phase: 4
+  description: Username presence across social networks (enter username as org keyword).
+  overlap_group: osint_user
+  input_types: [org_keyword]
+  consumes: org
+  passive: true
+  check: { binary_candidates: [sherlock] }
+  install: { method: apt, command: "apt-get install -y sherlock", estimated_size_mb: 5 }
+  command_template: "sherlock --print-found {{target}}"
+- id: holehe
+  name: holehe
+  category: 11
+  phase: 4
+  description: Check which sites an email is registered on (enter email as org keyword).
+  overlap_group: osint_user
+  input_types: [org_keyword]
+  consumes: org
+  passive: true
+  check: { binary_candidates: [holehe] }
+  install: { method: pipx, requires_sudo: false, command: "pipx install holehe", estimated_size_mb: 5 }
+  command_template: "holehe --only-used --no-color {{target}}"
+- id: exiftool
+  name: ExifTool
+  category: 11
+  phase: 4
+  description: Extract metadata from documents downloaded by metagoofil.
+  overlap_group: metadata
+  input_types: [domain]
+  consumes: none
+  passive: true
+  check: { binary_candidates: [exiftool] }
+  install: { method: apt, command: "apt-get install -y libimage-exiftool-perl", estimated_size_mb: 10 }
+  command_template: "exiftool -r -json {{output_dir}}/metagoofil"
+- id: metagoofil
+  name: Metagoofil
+  category: 11
+  phase: 4
+  overlap_group: metadata
+  input_types: [domain]
+  consumes: domain
+  check: { binary_candidates: [metagoofil] }
+  install: { method: apt, command: "apt-get install -y metagoofil", estimated_size_mb: 2 }
+  command_template: "metagoofil -d {{target}} -t pdf,docx,xlsx -l 50 -n 10 -o {{output_dir}}/metagoofil -w"
+- id: shodan
+  name: Shodan CLI
+  category: 11
+  phase: 4
+  overlap_group: osint_search
+  input_types: [ip, domain]
+  consumes: ip_or_domain
+  passive: true
+  check: { binary_candidates: [shodan], post_check_path: "~/.config/shodan/api_key", setup_action: "shodan init <API_KEY>" }
+  install: { method: pipx, requires_sudo: false, command: "pipx install shodan", estimated_size_mb: 5 }
+  command_template: "shodan host {{target}}"
+- id: censys
+  name: Censys CLI
+  category: 11
+  phase: 4
+  overlap_group: osint_search
+  input_types: [ip, domain]
+  consumes: ip_or_domain
+  passive: true
+  check: { binary_candidates: [censys], requires_api_key: CENSYS_API_ID }
+  install: { method: pipx, requires_sudo: false, command: "pipx install censys", estimated_size_mb: 5 }
+  command_template: "censys search {{target}}"
+- id: gitdorks_go
+  name: gitdorks_go
+  category: 11
+  phase: 4
+  overlap_group: github_recon
+  input_types: [domain, org_keyword]
+  consumes: keyword
+  passive: true
+  check: { binary_candidates: [gitdorks_go], requires_api_key: GITHUB_TOKEN }
+  install: { method: go, requires_sudo: false, command: "go install github.com/damit5/gitdorks_go@latest", estimated_size_mb: 5 }
+  command_template: "bash -c 'gitdorks_go -target \"$0\" -nws 20 -tf \"$GITHUB_TOKEN\"' {{target}}"
+
+# ===================== 12. INTERNAL / SMB / AD ==============================
+- id: netexec
+  name: NetExec (nxc)
+  category: 12
+  phase: internal
+  description: SMB host/share/signing enumeration across a range.
+  overlap_group: smb_enum
+  input_types: [ip, cidr]
+  consumes: cidr_or_ip
+  noise: medium
+  check: { binary_candidates: [nxc, netexec] }
+  install: { method: apt, command: "apt-get install -y netexec", estimated_size_mb: 60 }
+  command_template: "{{bin}} smb {{target}} --shares"
+- id: enum4linux_ng
+  name: enum4linux-ng
+  category: 12
+  phase: internal
+  overlap_group: smb_enum
+  input_types: [ip]
+  consumes: ip
+  noise: medium
+  check: { binary_candidates: [enum4linux-ng] }
+  install: { method: apt, command: "apt-get install -y enum4linux-ng", estimated_size_mb: 3 }
+  command_template: "enum4linux-ng -A {{target}} -oJ {{output_file}}"
+- id: smbmap
+  name: SMBMap
+  category: 12
+  phase: internal
+  overlap_group: smb_shares
+  input_types: [ip]
+  consumes: ip
+  check: { binary_candidates: [smbmap] }
+  install: { method: apt, command: "apt-get install -y smbmap", estimated_size_mb: 3 }
+  command_template: "smbmap -H {{target}}"
+- id: smbclient
+  name: smbclient
+  category: 12
+  phase: internal
+  overlap_group: smb_shares
+  input_types: [ip]
+  consumes: ip
+  check: { binary_candidates: [smbclient] }
+  install: { method: apt, command: "apt-get install -y smbclient", estimated_size_mb: 10 }
+  command_template: "smbclient -N -L //{{target}}/"
+- id: rpcclient
+  name: rpcclient
+  category: 12
+  phase: internal
+  overlap_group: rpc
+  input_types: [ip]
+  consumes: ip
+  check: { binary_candidates: [rpcclient] }
+  install: { method: apt, command: "apt-get install -y smbclient", estimated_size_mb: 10 }
+  command_template: "rpcclient -U '' -N {{target}} -c srvinfo"
+- id: ldapsearch
+  name: ldapsearch
+  category: 12
+  phase: internal
+  overlap_group: ldap
+  input_types: [ip]
+  consumes: ip
+  check: { binary_candidates: [ldapsearch] }
+  install: { method: apt, command: "apt-get install -y ldap-utils", estimated_size_mb: 2 }
+  command_template: "ldapsearch -x -H ldap://{{target}} -s base namingcontexts"
+- id: bloodhound_python
+  name: bloodhound-python
+  category: 12
+  phase: internal
+  description: AD collection - requires valid domain credentials (add via Extra Flags).
+  overlap_group: ad_collect
+  input_types: [ip, domain]
+  consumes: host
+  check: { binary_candidates: [bloodhound-python, bloodhound-ce-python] }
+  install: { method: apt, command: "apt-get install -y bloodhound.py", estimated_size_mb: 10 }
+  command_template: "{{bin}} -c DCOnly -ns {{target}} --zip"
+- id: impacket
+  name: Impacket scripts
+  category: 12
+  phase: internal
+  description: e.g. impacket-GetADUsers / lookupsid (credentials via Extra Flags).
+  overlap_group: ad_collect
+  input_types: [ip]
+  consumes: ip
+  check: { binary_candidates: [impacket-lookupsid, lookupsid.py] }
+  install: { method: apt, command: "apt-get install -y python3-impacket impacket-scripts", estimated_size_mb: 20 }
+  command_template: "{{bin}} -no-pass guest@{{target}}"

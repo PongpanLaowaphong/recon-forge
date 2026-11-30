@@ -1,0 +1,108 @@
+# Wordlist definitions
+# `app_defaults` map an app_default_id (referenced from tools.yaml) to candidate
+# paths, checked in order. The first existing file wins.
+app_defaults:
+  common:
+    label: common.txt
+    type: web_dir
+    candidates:
+      - "{{data}}/wordlists/lite/common.txt"
+      - /usr/share/seclists/Discovery/Web-Content/common.txt
+      - /usr/share/wordlists/dirb/common.txt
+  params:
+    label: burp-parameter-names.txt
+    type: params
+    candidates:
+      - "{{data}}/wordlists/lite/burp-parameter-names.txt"
+      - /usr/share/seclists/Discovery/Web-Content/burp-parameter-names.txt
+  vhosts:
+    label: subdomains-top1million-5000.txt
+    type: vhost
+    candidates:
+      - "{{data}}/wordlists/lite/subdomains-top1million-5000.txt"
+      - /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
+  dns_top5k:
+    label: subdomains-top1million-5000.txt
+    type: dns
+    candidates:
+      - "{{data}}/wordlists/lite/subdomains-top1million-5000.txt"
+      - /usr/share/seclists/Discovery/DNS/subdomains-top1million-5000.txt
+  dns_permutations:
+    label: dns permutations
+    type: dns
+    candidates:
+      - "{{data}}/wordlists/lite/dns-permutations.txt"
+      - /usr/share/seclists/Discovery/DNS/dns-Jhaddix.txt
+  usernames_top:
+    label: top-usernames-shortlist.txt
+    type: usernames
+    candidates:
+      - /usr/share/seclists/Usernames/top-usernames-shortlist.txt
+      - /usr/share/wordlists/metasploit/unix_users.txt
+  routes_small:
+    label: routes-small.kite
+    type: api_routes
+    candidates:
+      - "{{data}}/wordlists/kite/routes-small.kite"
+
+scan_roots:
+  - /usr/share/wordlists
+  - /usr/share/seclists
+  - "{{data}}/wordlists"
+
+# Heuristics to tag discovered files with a sub-category
+type_rules:
+  - { match: "\\.kite$", type: api_routes }
+  - { match: "(?i)api", type: api_routes }
+  - { match: "(?i)param", type: params }
+  - { match: "(?i)vhost|virtual", type: vhost }
+  - { match: "(?i)/DNS/|subdomain", type: dns }
+  - { match: "(?i)user", type: usernames }
+  - { match: "(?i)Web-Content|dirb|dirbuster|raft|directory|common", type: web_dir }
+
+packs:
+  - id: lite
+    name: Essential Lite Pack
+    description: Curated top lists for dir/API/param/vhost discovery (~5-10 MB).
+    size_mb: 8
+    dest: "{{data}}/wordlists/lite"
+    files:
+      - { name: common.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/common.txt" }
+      - { name: raft-medium-directories.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/raft-medium-directories.txt" }
+      - { name: api-endpoints.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/api/api-endpoints.txt" }
+      - { name: burp-parameter-names.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/burp-parameter-names.txt" }
+      - { name: subdomains-top1million-5000.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/DNS/subdomains-top1million-5000.txt" }
+      - { name: dns-permutations.txt, url: "https://raw.githubusercontent.com/infosec-au/altdns/master/words.txt" }
+      - { name: quickhits.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/quickhits.txt" }
+      - { name: php-common.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/Common-PHP-Filenames.txt" }
+      - { name: iis.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/IIS.fuzz.txt" }
+      - { name: spring-boot.txt, url: "https://raw.githubusercontent.com/danielmiessler/SecLists/master/Discovery/Web-Content/spring-boot.txt" }
+  - id: kite
+    name: Kiterunner Pack
+    description: Assetnote .kite route files for API discovery.
+    size_mb: 40
+    dest: "{{data}}/wordlists/kite"
+    files:
+      - { name: routes-small.kite.tar.gz, url: "https://wordlists-cdn.assetnote.io/data/kiterunner/routes-small.kite.tar.gz", extract: true }
+  - id: seclists
+    name: Full SecLists
+    description: Complete SecLists collection (~1 GB). apt (sudo) or shallow git clone.
+    size_mb: 1000
+    method: git
+    command: "git clone --depth 1 https://github.com/danielmiessler/SecLists.git {{data}}/wordlists/SecLists"
+    apt_command: "apt-get install -y seclists"
+
+# Technology -> recommended wordlist filename fragments (Tech-Stack Hint)
+tech_hints:
+  php: [php-common.txt, Common-PHP-Filenames, PHP.fuzz]
+  wordpress: [wordpress, wp-plugins, CMS/wordpress]
+  iis: [iis.txt, IIS.fuzz, aspx]
+  asp.net: [iis.txt, IIS.fuzz, aspx]
+  microsoft-iis: [iis.txt, IIS.fuzz]
+  spring: [spring-boot.txt, spring-boot]
+  java: [spring-boot.txt, tomcat, jsp]
+  tomcat: [tomcat, ApacheTomcat]
+  nginx: [nginx]
+  apache: [apache, Apache.fuzz]
+  graphql: [graphql]
+  api: [api-endpoints.txt, api/]
