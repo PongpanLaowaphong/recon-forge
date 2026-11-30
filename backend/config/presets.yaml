@@ -1,0 +1,39 @@
+# Quick Scan Presets
+presets:
+  - id: web_greybox
+    name: Web App Grey-box
+    icon: Globe
+    description: Single web application with optional auth headers.
+    speed: normal
+    tools: [httpx, wafw00f, ffuf, katana, nuclei, testssl]
+  - id: external_domain
+    name: External Domain Recon
+    icon: Radar
+    description: Discover and map an organisation's external footprint.
+    speed: normal
+    tools: [subfinder, dnsx, naabu, nmap, httpx, gowitness, nuclei]
+  - id: quick_stealth
+    name: Quick Stealth
+    icon: EyeOff
+    description: Passive sources + low-rate probing only.
+    speed: stealth
+    concurrency: 1
+    tools: [subfinder, assetfinder, gau, waybackurls, dnsx, httpx, wafw00f]
+  - id: internal_ad
+    name: Internal / AD Pentest
+    icon: Server
+    description: Internal range sweep, service scan and SMB/AD enumeration.
+    speed: normal
+    tools: [fping, arp_scan, nmap, netexec, enum4linux_ng]
+
+# Tool Installer packs
+packs:
+  - id: core_web
+    name: Core Web Pack
+    tools: [subfinder, dnsx, httpx, naabu, nmap, ffuf, feroxbuster, katana, gau, waybackurls, nuclei, wafw00f, whatweb, gowitness, testssl, arjun]
+  - id: network_ad
+    name: Network & AD Pack
+    tools: [nmap, masscan, naabu, fping, arp_scan, nbtscan, onesixtyone, snmpwalk, netexec, enum4linux_ng, smbmap, smbclient, ldapsearch, bloodhound_python, impacket]
+  - id: full_arsenal
+    name: Full Arsenal
+    tools: "*"

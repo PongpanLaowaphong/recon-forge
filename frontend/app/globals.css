@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html, body { background: #07090b; color: #d6e1e7; }
+body {
+  background-image:
+    radial-gradient(ellipse 80% 40% at 50% -10%, rgba(255, 59, 79, 0.08), transparent),
+    linear-gradient(rgba(255, 255, 255, 0.012) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.012) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+}
+::selection { background: rgba(255, 59, 79, 0.35); }
+* { scrollbar-width: thin; scrollbar-color: #26323a transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #26323a; border-radius: 4px; }
+input[type="checkbox"] { accent-color: #ff3b4f; }
+select { background-image: none; }
+.term { font-family: "JetBrains Mono", "Fira Code", ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.45; }
